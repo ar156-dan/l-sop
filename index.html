@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta name="robots" content="noindex,nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Læs op</title>
+<style>
+  *{box-sizing:border-box}
+  body{background:#1a1210;color:#f0e0d6;font-family:system-ui,sans-serif;margin:0;padding:18px;max-width:680px;line-height:1.5}
+  h1{font-size:18px;font-weight:500;color:#e8b48c;margin:0 0 12px}
+  textarea{width:100%;min-height:230px;background:#241a16;color:#f0e0d6;border:1px solid #4a3229;border-radius:8px;padding:12px;font-family:Georgia,serif;font-size:16px;line-height:1.5;resize:vertical}
+  label{display:block;font-size:13px;color:#c9a894;margin:12px 0 2px}
+  input[type=range]{width:100%}
+  select{width:100%;padding:9px;border-radius:6px;background:#2a1d18;color:#f0e0d6;border:1px solid #4a3229;font-size:14px}
+  .knapper{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 6px}
+  button{flex:1;min-width:120px;background:#e8b48c;color:#2a1a14;border:0;padding:14px;border-radius:8px;font-size:16px;font-weight:600;font-family:inherit}
+  button.sec{background:#4a3229;color:#f0e0d6;font-weight:400}
+  button.smal{font-size:13px;padding:11px;font-weight:400;background:#33231d;color:#e8b48c}
+  button:disabled{opacity:.45}
+  #status{font-size:13px;color:#c9a894;margin-top:10px;min-height:18px}
+  #autoStatus{font-size:13px;color:#c9a894;margin:6px 0 0}
+  details{margin-top:22px;border-top:1px solid #3a2620;padding-top:14px}
+  summary{font-size:14px;color:#e8b48c;cursor:pointer}
+  .hjaelp{font-size:13px;color:#c9a894;line-height:1.6}
+  .indsæt{display:flex;gap:14px;flex-wrap:wrap;align-items:center;background:#241a16;border:1px solid #4a3229;border-radius:8px;padding:10px 12px;margin:10px 0}
+  .indsæt label{margin:0;display:flex;align-items:center;gap:6px;font-size:13px;color:#c9a894}
+  #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#e8b48c;color:#2a1a14;padding:10px 16px;border-radius:20px;font-size:14px;font-weight:600;opacity:0;transition:.25s;pointer-events:none;max-width:88vw;text-align:center}
+  #toast.vis{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<h1>Indsæt tekst – tryk Læs op</h1>
+<textarea id="txt" placeholder="Sæt teksten ind her…"></textarea>
+
+<div class="indsæt">
+  <button class="smal" id="indsætKnap" style="flex:0 0 auto">Indsæt kopieret tekst</button>
+  <label><input type="radio" name="mode" value="replace" checked> Erstat</label>
+  <label><input type="radio" name="mode" value="append"> Tilføj</label>
+  <label><input type="checkbox" id="auto" checked> Auto</label>
+  <button class="smal" id="ryd" style="flex:0 0 auto">Ryd</button>
+</div>
+<div id="autoStatus">Tjekker adgang til udklipsholderen…</div>
+
+<label for="stemme">Stemme</label>
+<select id="stemme"></select>
+
+<label>Hastighed <span id="rateV"></span></label>
+<input type="range" id="rate" min="0.5" max="1.5" step="0.05" value="0.9">
+
+<label>Tonehøjde <span id="pitchV"></span></label>
+<input type="range" id="pitch" min="0.6" max="1.6" step="0.05" value="1.1">
+
+<label>Pause mellem sætninger <span id="pauseV"></span></label>
+<input type="range" id="pause" min="0" max="1500" step="50" value="400">
+
+<div class="knapper">
+  <button id="play">Læs op</button>
+  <button id="stop" class="sec">Stop</button>
+</div>
+<div id="status"></div>
+
+<details>
+  <summary>App-filer (til APK eller hjemskærm)</summary>
+  <p class="hjaelp">Hent filerne og læg dem ved siden af denne side, hvis du vil gøre den installerbar eller pakke den som APK.</p>
+  <div class="knapper">
+    <button class="smal" id="dlManifest">Hent manifest.json</button>
+    <button class="smal" id="dlSW">Hent sw.js</button>
+    <button class="smal" id="dlIkon">Hent ikon</button>
+  </div>
+</details>
+
+<div id="toast"></div>
+
+<script type="text/plain" id="sw-kode">
+const CACHE = 'laes-op-v2';
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', './læsop.html', './index.html'])));
+  self.skipWaiting();
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))));
+  self.clients.claim();
+});
+self.addEventListener('fetch', e => {
+  e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).catch(() => caches.match('./'))));
+});
+</script>
+
+<script>
+const synth = window.speechSynthesis;
+const txt = document.getElementById('txt');
+const sel = document.getElementById('stemme');
+const statusEl = document.getElementById('status');
+const autoStatus = document.getElementById('autoStatus');
+const playBtn = document.getElementById('play');
+const stopBtn = document.getElementById('stop');
+const toastEl = document.getElementById('toast');
+const autoBoks = document.getElementById('auto');
+let voices = [], dele = [], idx = 0, koer = false, sidsteKlip = '';
+let tilladelse = 'unknown';
+
+function vis(id, el){ document.getElementById(id).textContent = el.value; }
+['rate','pitch','pause'].forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener('input', () => vis(id + 'V', el));
+  vis(id + 'V', el);
+});
+
+function toast(t){
+  toastEl.textContent = t;
+  toastEl.classList.add('vis');
+  clearTimeout(toastEl._t);
+  toastEl._t = setTimeout(() => toastEl.classList.remove('vis'), 2000);
+}
+
+/* ---------- status for auto ---------- */
+function opdaterAutoStatus(){
+  if (!autoBoks.checked){
+    autoStatus.textContent = 'Auto er slået fra – brug knappen.';
+    return;
+  }
+  if (tilladelse === 'granted'){
+    autoStatus.textContent = 'Auto er aktiv. Kopieret tekst sættes ind af sig selv.';
+  } else if (tilladelse === 'denied'){
+    autoStatus.textContent = 'Adgang nægtet – sæt markøren i feltet og vælg Indsæt i menuen.';
+  } else {
+    autoStatus.textContent = 'Tryk én gang på "Indsæt kopieret tekst" og godkend adgangen.';
+  }
+}
+
+async function tjekTilladelse(){
+  opdaterAutoStatus();
+  if (!navigator.permissions || !navigator.permissions.query) return;
+  try{
+    const p = await navigator.permissions.query({ name: 'clipboard-read' });
+    tilladelse = p.state;
+    p.onchange = () => { tilladelse = p.state; opdaterAutoStatus(); };
+  }catch(e){}
+  opdaterAutoStatus();
+}
+autoBoks.addEventListener('change', opdaterAutoStatus);
+
+/* ---------- udklipsholder ---------- */
+function indsæt(tekst){
+  const renset = tekst.replace(/\r/g, '').trim();
+  if (!renset) return;
+  const mode = document.querySelector('input[name=mode]:checked').value;
+  if (mode === 'replace' || !txt.value.trim()){
+    txt.value = renset;
+  } else {
+    txt.value = txt.value.replace(/\s+$/, '') + '\n' + renset;
+  }
+  toast('Indsat fra udklipsholderen');
+}
+
+async function laesKlip(stille){
+  if (!navigator.clipboard || !navigator.clipboard.readText) return false;
+  try{
+    const t = await navigator.clipboard.readText();
+    if (!t || !t.trim() || t === sidsteKlip) return false;
+    sidsteKlip = t;
+    indsæt(t);
+    return true;
+  }catch(e){
+    if (!stille) return false;
+    return false;
+  }
+}
+
+async function provMedTilladelse(){
+  if (!navigator.clipboard || !navigator.clipboard.readText){
+    toast('Browseren understøtter ikke udklipsholder her');
+    return;
+  }
+  try{
+    const t = await navigator.clipboard.readText();
+    tilladelse = 'granted';
+    opdaterAutoStatus();
+    if (t && t.trim() && t !== sidsteKlip){
+      sidsteKlip = t;
+      indsæt(t);
+    } else {
+      toast('Adgang givet – kopiér noget nyt');
+    }
+  }catch(e){
+    tilladelse = 'denied';
+    opdaterAutoStatus();
+    txt.focus();
+    toast('Sæt markøren i feltet og vælg Indsæt i menuen');
+  }
+}
+
+document.getElementById('indsætKnap').onclick = provMedTilladelse;
+
+document.getElementById('ryd').onclick = () => {
+  txt.value = '';
+  sidsteKlip = '';
+  txt.focus();
+};
+
+document.addEventListener('paste', e => {
+  const t = (e.clipboardData || window.clipboardData).getData('text');
+  if (t){ e.preventDefault(); indsæt(t); }
+});
+
+/* automatisk tjek: ved fokus, synlighed og hvert 2. sekund */
+async function autoForsøg(){
+  if (!autoBoks.checked || document.hidden) return;
+  const ok = await laesKlip(true);
+  if (!ok && tilladelse !== 'granted' && document.activeElement !== txt){
+    txt.focus();
+  }
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) autoForsøg(); });
+window.addEventListener('focus', autoForsøg);
+setInterval(autoForsøg, 2000);
+tjekTilladelse();
+
+/* ---------- oplæsning ---------- */
+function hentStemmer(){
+  voices = synth.getVoices().filter(v => v.lang);
+  voices.sort((a, b) => {
+    const da = b.lang.toLowerCase().startsWith('da') - a.lang.toLowerCase().startsWith('da');
+    return da || a.lang.localeCompare(b.lang);
+  });
+  sel.innerHTML = '';
+  voices.forEach((v, i) => {
+    const o = document.createElement('option');
+    o.value = i;
+    o.textContent = v.name + ' — ' + v.lang;
+    sel.appendChild(o);
+  });
+  const da = voices.findIndex(v => v.lang.toLowerCase().startsWith('da'));
+  if (da > -1) sel.value = da;
+  statusEl.textContent = da > -1
+    ? 'Klar. Dansk stemme valgt.'
+    : (voices.length ? 'Ingen dansk stemme fundet – installér en dansk stemme i telefonens indstillinger.' : 'Henter stemmer…');
+}
+hentStemmer();
+if (synth.onvoiceschanged !== undefined) synth.onvoiceschanged = hentStemmer;
+
+function del(){
+  const stykker = [];
+  txt.value.replace(/\r/g, '').split(/\n+/).forEach(afsnit => {
+    const s = afsnit.match(/[^.!?…]+[.!?…]*/g);
+    if (s) s.forEach(x => { if (x.trim()) stykker.push(x.trim()); });
+  });
+  return stykker;
+}
+
+function naeste(){
+  if (!koer) return;
+  if (idx >= dele.length){
+    koer = false;
+    playBtn.disabled = false;
+    stopBtn.disabled = true;
+    statusEl.textContent = 'Færdig.';
+    return;
+  }
+  const u = new SpeechSynthesisUtterance(dele[idx]);
+  const v = voices[parseInt(sel.value, 10)];
+  if (v){ u.voice = v; u.lang = v.lang; }
+  u.rate = parseFloat(document.getElementById('rate').value);
+  u.pitch = parseFloat(document.getElementById('pitch').value);
+  statusEl.textContent = 'Læser… ' + (idx + 1) + ' / ' + dele.length;
+  idx++;
+  u.onend = () => setTimeout(naeste, parseInt(document.getElementById('pause').value, 10));
+  u.onerror = () => setTimeout(naeste, 300);
+  synth.speak(u);
+}
+
+playBtn.onclick = () => {
+  synth.cancel();
+  dele = del();
+  if (!dele.length){ statusEl.textContent = 'Skriv noget tekst først.'; return; }
+  idx = 0; koer = true;
+  playBtn.disabled = true;
+  stopBtn.disabled = false;
+  naeste();
+};
+
+stopBtn.onclick = () => {
+  koer = false;
+  synth.cancel();
+  playBtn.disabled = false;
+  stopBtn.disabled = true;
+  statusEl.textContent = 'Stoppet.';
+};
+
+/* ---------- ikon og manifest ---------- */
+function ikonDataURL(size){
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const x = c.getContext('2d');
+  const s = size / 512;
+  x.fillStyle = '#1a1210';
+  x.fillRect(0, 0, size, size);
+  x.fillStyle = '#e8b48c';
+  x.beginPath();
+  x.moveTo(140*s, 205*s); x.lineTo(205*s, 205*s); x.lineTo(275*s, 140*s);
+  x.lineTo(275*s, 372*s); x.lineTo(205*s, 307*s); x.lineTo(140*s, 307*s);
+  x.closePath(); x.fill();
+  x.strokeStyle = '#e8b48c';
+  x.lineWidth = 20*s;
+  x.lineCap = 'round';
+  [40, 95, 150].forEach(r => {
+    x.beginPath(); x.arc(292*s, 256*s, r*s, -0.72, 0.72); x.stroke();
+  });
+  return c.toDataURL('image/png');
+}
+
+(function manifest(){
+  try {
+    const m = {
+      name: 'Læs op', short_name: 'Læs op', start_url: './', scope: './',
+      display: 'standalone', background_color: '#1a1210', theme_color: '#1a1210', lang: 'da',
+      icons: [
+        { src: ikonDataURL(192), sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+        { src: ikonDataURL(512), sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+      ]
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/manifest+json' }));
+    const l = document.createElement('link');
+    l.rel = 'manifest';
+    l.href = url;
+    document.head.appendChild(l);
+  } catch(e){}
+})();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+function hent(navn, tekst, type){
+  const b = new Blob([tekst], { type: type || 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(b);
+  a.download = navn;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+document.getElementById('dlManifest').onclick = () => hent('manifest.json', JSON.stringify({
+  name: 'Læs op', short_name: 'Læs op', start_url: './', scope: './',
+  display: 'standalone', background_color: '#1a1210', theme_color: '#1a1210', lang: 'da',
+  icons: [
+    { src: 'ikon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+    { src: 'ikon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+  ]
+}, null, 2), 'application/json');
+
+document.getElementById('dlSW').onclick = () => hent('sw.js', document.getElementById('sw-kode').textContent.trim());
+
+document.getElementById('dlIkon').onclick = () => {
+  [192, 512].forEach(s => {
+    const a = document.createElement('a');
+    a.href = ikonDataURL(s);
+    a.download = 'ikon-' + s + '.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+};
+
+window.addEventListener('beforeunload', () => synth.cancel());
+</script>
+</body>
+</html>
