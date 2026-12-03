@@ -366,6 +366,13 @@ document.getElementById('dlIkon').onclick = () => {
 };
 
 window.addEventListener('beforeunload', () => synth.cancel());
+ 
+const fraDel = new URLSearchParams(location.search).get('tekst');
+if (fraDel){
+  const felt = document.getElementById('txt');
+  felt.value = fraDel.trim();
+  history.replaceState(null, '', location.pathname);
+}
 </script>
 </body>
 </html>
