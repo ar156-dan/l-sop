@@ -35,6 +35,7 @@
 <textarea id="txt" placeholder="Sæt teksten ind her…"></textarea>
 
 <div class="indsæt">
+  <label><input type="checkbox" id="autoPlay" checked> Auto-oplæs</label>
   <button class="smal" id="indsætKnap" style="flex:0 0 auto">Indsæt kopieret tekst</button>
   <label><input type="radio" name="mode" value="replace" checked> Erstat</label>
   <label><input type="radio" name="mode" value="append"> Tilføj</label>
@@ -152,7 +153,9 @@ function indsæt(tekst){
   } else {
     txt.value = txt.value.replace(/\s+$/, '') + '\n' + renset;
   }
-  toast('Indsat fra udklipsholderen');
+toast('Indsat fra udklipsholderen');
+  if (document.getElementById('autoPlay').checked){
+    setTimeout(() => { if (!koer) playBtn.click(); }, 600);
 }
 
 async function laesKlip(stille){
