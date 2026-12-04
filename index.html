@@ -162,7 +162,7 @@ toast('Indsat fra udklipsholderen');
   if (document.getElementById('autoPlay').checked){
     setTimeout(() => { if (!koer) playBtn.click(); }, 600);
 }
-
+  }
 async function laesKlip(stille){
   if (!navigator.clipboard || !navigator.clipboard.readText) return false;
   try{
@@ -377,8 +377,7 @@ window.addEventListener('beforeunload', () => synth.cancel());
  
 const fraDel = new URLSearchParams(location.search).get('tekst');
 if (fraDel){
-  const felt = document.getElementById('txt');
-  felt.value = fraDel.trim();
+  indsæt(fraDel);
   history.replaceState(null, '', location.pathname);
 }
 </script>
