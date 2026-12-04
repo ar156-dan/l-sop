@@ -9,7 +9,7 @@
   *{box-sizing:border-box}
   body{background:#1a1210;color:#f0e0d6;font-family:system-ui,sans-serif;margin:0 auto;padding:18px;max-width:680px;line-height:1.5}
   h1{font-size:18px;font-weight:500;color:#e8b48c;margin:0 0 12px}
-  textarea{width:100%;min-height:230px;background:#241a16;color:#f0e0d6;border:1px solid #4a3229;border-radius:8px;padding:12px;font-family:Georgia,serif;font-size:16px;line-height:1.5;resize:vertical}
+  textarea{width:100%;min-height:200px;background:#241a16;color:#f0e0d6;border:1px solid #4a3229;border-radius:8px;padding:12px;font-family:Georgia,serif;font-size:16px;line-height:1.5;resize:vertical}
   label{display:block;font-size:13px;color:#c9a894;margin:12px 0 2px}
   input[type=range]{width:100%}
   select{width:100%;padding:9px;border-radius:6px;background:#2a1d18;color:#f0e0d6;border:1px solid #4a3229;font-size:14px}
@@ -17,13 +17,18 @@
   button{flex:1;min-width:120px;background:#e8b48c;color:#2a1a14;border:0;padding:14px;border-radius:8px;font-size:16px;font-weight:600;font-family:inherit}
   button.sec{background:#4a3229;color:#f0e0d6;font-weight:400}
   button.smal{font-size:13px;padding:11px;font-weight:400;background:#33231d;color:#e8b48c}
+  button.aktiv{background:#e8b48c;color:#2a1a14;font-weight:600}
   button:disabled{opacity:.45}
   #status{font-size:13px;color:#c9a894;margin-top:10px;min-height:18px}
   #autoStatus{font-size:13px;color:#c9a894;margin:6px 0 0}
   .indsæt{display:flex;gap:14px;flex-wrap:wrap;align-items:center;background:#241a16;border:1px solid #4a3229;border-radius:8px;padding:10px 12px;margin:10px 0}
   .indsæt label{margin:0;display:flex;align-items:center;gap:6px;font-size:13px;color:#c9a894}
+  .motor{background:#241a16;border:1px solid #4a3229;border-radius:12px;padding:12px 14px;margin:10px 0}
+  .motor .række{display:flex;gap:8px;margin-bottom:8px}
+  .hjaelp{font-size:12px;color:#9c8274;line-height:1.5;margin:8px 0 0}
   #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#e8b48c;color:#2a1a14;padding:10px 16px;border-radius:20px;font-size:14px;font-weight:600;opacity:0;transition:.25s;pointer-events:none;max-width:88vw;text-align:center}
   #toast.vis{opacity:1;transform:translateX(-50%) translateY(0)}
+  .skjult{display:none}
 </style>
 </head>
 <body>
@@ -40,13 +45,25 @@
 </div>
 <div id="autoStatus">Tjekker adgang til udklipsholderen…</div>
 
-<label for="stemme">Stemme</label>
+<div class="motor">
+  <label>Stemme-motor</label>
+  <div class="række">
+    <button class="smal aktiv" id="mTelefon">Telefon</button>
+    <button class="smal" id="mNeural">Neural, lokal</button>
+  </div>
+  <div id="neuralBoks" class="skjult">
+    <p class="hjaelp" id="neuralInfo">Den neurale stemme kører på telefonen og sendes ingen steder. Den skal hentes én gang over nettet.</p>
+    <button class="smal" id="hentModel" style="width:100%">Hent dansk stemme</button>
+  </div>
+</div>
+
+<label for="stemme">Stemme (telefon)</label>
 <select id="stemme"></select>
 
 <label>Hastighed <span id="rateV"></span></label>
 <input type="range" id="rate" min="0.5" max="1.5" step="0.05" value="0.9">
 
-<label>Tonehøjde <span id="pitchV"></span></label>
+<label>Tonehøjde (kun telefon) <span id="pitchV"></span></label>
 <input type="range" id="pitch" min="0.6" max="1.6" step="0.05" value="1.1">
 
 <label>Pause mellem sætninger <span id="pauseV"></span></label>
@@ -71,7 +88,9 @@ const stopBtn = document.getElementById('stop');
 const toastEl = document.getElementById('toast');
 const autoBoks = document.getElementById('auto');
 const autoPlayBoks = document.getElementById('autoPlay');
+const STEM = 'da_DK-talesyntese-medium';
 let voices = [], dele = [], idx = 0, koer = false, sidsteKlip = '', tilladelse = 'unknown';
+let motor = 'telefon', piper = null, audioEl = null, hentet = false;
 
 window.addEventListener('error', e => {
   statusEl.textContent = 'FEJL linje ' + e.lineno + ': ' + e.message;
@@ -91,6 +110,47 @@ function toast(t){
   toastEl._t = setTimeout(() => toastEl.classList.remove('vis'), 2000);
 }
 
+/* ---------- motorvalg ---------- */
+document.getElementById('mTelefon').onclick = () => {
+  motor = 'telefon';
+  document.getElementById('mTelefon').classList.add('aktiv');
+  document.getElementById('mNeural').classList.remove('aktiv');
+  document.getElementById('neuralBoks').classList.add('skjult');
+};
+document.getElementById('mNeural').onclick = () => {
+  motor = 'neural';
+  document.getElementById('mNeural').classList.add('aktiv');
+  document.getElementById('mTelefon').classList.remove('aktiv');
+  document.getElementById('neuralBoks').classList.remove('skjult');
+};
+
+async function indlaesPiper(){
+  if (piper) return piper;
+  statusEl.textContent = 'Henter motor…';
+  piper = await import('https://esm.sh/@diffusionstudio/vits-web@1.0.3');
+  return piper;
+}
+
+document.getElementById('hentModel').onclick = async () => {
+  const info = document.getElementById('neuralInfo');
+  try{
+    const t = await indlaesPiper();
+    const lagret = await t.voices();
+    if (!lagret.find(v => v.key === STEM)){
+      await t.download(STEM, p => {
+        info.textContent = 'Henter stemme: ' + Math.round((p.loaded || 0) * 100) + ' %';
+      });
+    }
+    hentet = true;
+    info.textContent = 'Stemmen ligger på telefonen og virker offline.';
+    document.getElementById('hentModel').classList.add('skjult');
+    statusEl.textContent = 'Neural stemme klar.';
+  }catch(e){
+    info.textContent = 'Kunne ikke hente stemmen. Tjek forbindelsen og prøv igen.';
+  }
+};
+
+/* ---------- udklipsholder ---------- */
 function opdaterAutoStatus(){
   if (!autoBoks.checked){
     autoStatus.textContent = 'Auto er slået fra – brug knappen.';
@@ -115,7 +175,6 @@ async function tjekTilladelse(){
   }catch(e){}
   opdaterAutoStatus();
 }
-
 autoBoks.addEventListener('change', opdaterAutoStatus);
 
 function indsæt(tekst){
@@ -195,6 +254,7 @@ window.addEventListener('focus', autoForsoeg);
 setInterval(autoForsoeg, 2000);
 tjekTilladelse();
 
+/* ---------- telefonstemmer ---------- */
 function hentStemmer(){
   voices = synth.getVoices().filter(v => v.lang);
   voices.sort((a, b) => {
@@ -210,13 +270,14 @@ function hentStemmer(){
   });
   const da = voices.findIndex(v => v.lang.toLowerCase().startsWith('da'));
   if (da > -1) sel.value = da;
-  statusEl.textContent = da > -1
+  if (!koer) statusEl.textContent = da > -1
     ? 'Klar. Dansk stemme valgt.'
-    : (voices.length ? 'Ingen dansk stemme fundet – installér en dansk stemme i telefonens indstillinger.' : 'Henter stemmer…');
+    : (voices.length ? 'Ingen dansk stemme fundet – installér en dansk stemme.' : 'Henter stemmer…');
 }
 hentStemmer();
 if (synth.onvoiceschanged !== undefined) synth.onvoiceschanged = hentStemmer;
 
+/* ---------- oplæsning ---------- */
 function del(){
   const stykker = [];
   txt.value.replace(/\r/g, '').split(/\n+/).forEach(afsnit => {
@@ -226,15 +287,24 @@ function del(){
   return stykker;
 }
 
+function slut(){
+  koer = false;
+  playBtn.disabled = false;
+  stopBtn.disabled = true;
+  statusEl.textContent = 'Færdig.';
+}
+
 function naeste(){
   if (!koer) return;
-  if (idx >= dele.length){
-    koer = false;
-    playBtn.disabled = false;
-    stopBtn.disabled = true;
-    statusEl.textContent = 'Færdig.';
-    return;
+  if (idx >= dele.length){ slut(); return; }
+  if (motor === 'neural' && hentet){
+    naesteNeural();
+  } else {
+    naesteTelefon();
   }
+}
+
+function naesteTelefon(){
   const u = new SpeechSynthesisUtterance(dele[idx]);
   const v = voices[parseInt(sel.value, 10)];
   if (v){ u.voice = v; u.lang = v.lang; }
@@ -247,10 +317,38 @@ function naeste(){
   synth.speak(u);
 }
 
+async function naesteNeural(){
+  const tekst = dele[idx];
+  idx++;
+  statusEl.textContent = 'Laver lyd… ' + idx + ' / ' + dele.length;
+  try{
+    const wav = await piper.predict({ text: tekst, voiceId: STEM });
+    if (!koer) return;
+    const url = URL.createObjectURL(wav);
+    audioEl = new Audio(url);
+    audioEl.playbackRate = parseFloat(document.getElementById('rate').value);
+    audioEl.onended = () => {
+      URL.revokeObjectURL(url);
+      setTimeout(naeste, parseInt(document.getElementById('pause').value, 10));
+    };
+    await audioEl.play();
+    statusEl.textContent = 'Læser… ' + idx + ' / ' + dele.length;
+  }catch(e){
+    statusEl.textContent = 'Fejl i den neurale stemme. Hent stemmen igen.';
+    koer = false;
+    playBtn.disabled = false;
+  }
+}
+
 playBtn.onclick = () => {
   synth.cancel();
+  if (audioEl) audioEl.pause();
   dele = del();
   if (!dele.length){ statusEl.textContent = 'Skriv noget tekst først.'; return; }
+  if (motor === 'neural' && !hentet){
+    statusEl.textContent = 'Hent den danske stemme først.';
+    return;
+  }
   idx = 0;
   koer = true;
   playBtn.disabled = true;
@@ -261,6 +359,7 @@ playBtn.onclick = () => {
 stopBtn.onclick = () => {
   koer = false;
   synth.cancel();
+  if (audioEl) audioEl.pause();
   playBtn.disabled = false;
   stopBtn.disabled = true;
   statusEl.textContent = 'Stoppet.';
