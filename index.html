@@ -9,22 +9,20 @@
   *{box-sizing:border-box}
   body{background:#1a1210;color:#f0e0d6;font-family:system-ui,sans-serif;margin:0 auto;padding:18px;max-width:680px;line-height:1.5}
   h1{font-size:18px;font-weight:500;color:#e8b48c;margin:0 0 12px}
-  textarea{width:100%;min-height:200px;background:#241a16;color:#f0e0d6;border:1px solid #4a3229;border-radius:8px;padding:12px;font-family:Georgia,serif;font-size:16px;line-height:1.5;resize:vertical}
+  textarea{width:100%;min-height:180px;background:#241a16;color:#f0e0d6;border:1px solid #4a3229;border-radius:8px;padding:12px;font-family:Georgia,serif;font-size:16px;line-height:1.5;resize:vertical}
   label{display:block;font-size:13px;color:#c9a894;margin:12px 0 2px}
   input[type=range]{width:100%}
-  select{width:100%;padding:9px;border-radius:6px;background:#2a1d18;color:#f0e0d6;border:1px solid #4a3229;font-size:14px}
+  select,input[type=password],input[type=text]{width:100%;padding:9px;border-radius:6px;background:#2a1d18;color:#f0e0d6;border:1px solid #4a3229;font-size:14px;font-family:inherit}
   .knapper{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 6px}
   button{flex:1;min-width:120px;background:#e8b48c;color:#2a1a14;border:0;padding:14px;border-radius:8px;font-size:16px;font-weight:600;font-family:inherit}
   button.sec{background:#4a3229;color:#f0e0d6;font-weight:400}
   button.smal{font-size:13px;padding:11px;font-weight:400;background:#33231d;color:#e8b48c}
-  button.aktiv{background:#e8b48c;color:#2a1a14;font-weight:600}
   button:disabled{opacity:.45}
   #status{font-size:13px;color:#c9a894;margin-top:10px;min-height:18px}
   #autoStatus{font-size:13px;color:#c9a894;margin:6px 0 0}
   .indsæt{display:flex;gap:14px;flex-wrap:wrap;align-items:center;background:#241a16;border:1px solid #4a3229;border-radius:8px;padding:10px 12px;margin:10px 0}
   .indsæt label{margin:0;display:flex;align-items:center;gap:6px;font-size:13px;color:#c9a894}
   .motor{background:#241a16;border:1px solid #4a3229;border-radius:12px;padding:12px 14px;margin:10px 0}
-  .motor .række{display:flex;gap:8px;margin-bottom:8px}
   .hjaelp{font-size:12px;color:#9c8274;line-height:1.5;margin:8px 0 0}
   #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#e8b48c;color:#2a1a14;padding:10px 16px;border-radius:20px;font-size:14px;font-weight:600;opacity:0;transition:.25s;pointer-events:none;max-width:88vw;text-align:center}
   #toast.vis{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -46,13 +44,26 @@
 <div id="autoStatus">Tjekker adgang til udklipsholderen…</div>
 
 <div class="motor">
-  <label>Stemme-motor</label>
-  <div class="række">
-    <button class="smal aktiv" id="mTelefon">Telefon</button>
-    <button class="smal" id="mNeural">Neural, lokal</button>
+  <label for="motor">Stemme-motor</label>
+  <select id="motor">
+    <option value="telefon">Telefonens stemme</option>
+    <option value="azure">Azure, dansk kvindestemme</option>
+    <option value="piper">Piper, lokal mandsstemme</option>
+  </select>
+
+  <div id="azureBoks" class="skjult">
+    <label for="azKey">Nøgle</label>
+    <input id="azKey" type="password" placeholder="Din Azure-nøgle">
+    <label for="azRegion">Område</label>
+    <input id="azRegion" type="text" value="northeurope">
+    <div class="knapper">
+      <button class="smal" id="azTest">Prøv stemmen</button>
+    </div>
+    <p class="hjaelp">Teksten sendes til Microsoft og gemmes ikke. Nøglen bliver liggende på telefonen.</p>
   </div>
-  <div id="neuralBoks" class="skjult">
-    <p class="hjaelp" id="neuralInfo">Den neurale stemme kører på telefonen og sendes ingen steder. Den skal hentes én gang over nettet.</p>
+
+  <div id="piperBoks" class="skjult">
+    <p class="hjaelp" id="neuralInfo">Piper kører på telefonen og sendes ingen steder. Stemmen skal hentes én gang.</p>
     <button class="smal" id="hentModel" style="width:100%">Hent dansk stemme</button>
   </div>
 </div>
@@ -63,7 +74,7 @@
 <label>Hastighed <span id="rateV"></span></label>
 <input type="range" id="rate" min="0.5" max="1.5" step="0.05" value="0.9">
 
-<label>Tonehøjde (kun telefon) <span id="pitchV"></span></label>
+<label>Tonehøjde <span id="pitchV"></span></label>
 <input type="range" id="pitch" min="0.6" max="1.6" step="0.05" value="1.1">
 
 <label>Pause mellem sætninger <span id="pauseV"></span></label>
@@ -88,9 +99,13 @@ const stopBtn = document.getElementById('stop');
 const toastEl = document.getElementById('toast');
 const autoBoks = document.getElementById('auto');
 const autoPlayBoks = document.getElementById('autoPlay');
+const motorEl = document.getElementById('motor');
+const azKey = document.getElementById('azKey');
+const azRegion = document.getElementById('azRegion');
 const STEM = 'da_DK-talesyntese-medium';
+const AZSTEM = 'da-DK-ChristelNeural';
 let voices = [], dele = [], idx = 0, koer = false, sidsteKlip = '', tilladelse = 'unknown';
-let motor = 'telefon', piper = null, audioEl = null, hentet = false;
+let piper = null, audioEl = null, hentet = false;
 
 window.addEventListener('error', e => {
   statusEl.textContent = 'FEJL linje ' + e.lineno + ': ' + e.message;
@@ -110,18 +125,56 @@ function toast(t){
   toastEl._t = setTimeout(() => toastEl.classList.remove('vis'), 2000);
 }
 
-/* ---------- motorvalg ---------- */
-document.getElementById('mTelefon').onclick = () => {
-  motor = 'telefon';
-  document.getElementById('mTelefon').classList.add('aktiv');
-  document.getElementById('mNeural').classList.remove('aktiv');
-  document.getElementById('neuralBoks').classList.add('skjult');
-};
-document.getElementById('mNeural').onclick = () => {
-  motor = 'neural';
-  document.getElementById('mNeural').classList.add('aktiv');
-  document.getElementById('mTelefon').classList.remove('aktiv');
-  document.getElementById('neuralBoks').classList.remove('skjult');
+/* ---------- motor ---------- */
+function visMotor(){
+  const m = motorEl.value;
+  document.getElementById('azureBoks').classList.toggle('skjult', m !== 'azure');
+  document.getElementById('piperBoks').classList.toggle('skjult', m !== 'piper');
+}
+motorEl.onchange = visMotor;
+visMotor();
+
+azKey.value = localStorage.getItem('azKey') || '';
+azRegion.value = localStorage.getItem('azRegion') || 'northeurope';
+azKey.oninput = () => localStorage.setItem('azKey', azKey.value.trim());
+azRegion.oninput = () => localStorage.setItem('azRegion', azRegion.value.trim());
+
+function esc(t){
+  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+async function azureLyd(tekst){
+  const key = azKey.value.trim();
+  const region = azRegion.value.trim() || 'northeurope';
+  if (!key) throw new Error('nokey');
+  const r = Math.round((parseFloat(document.getElementById('rate').value) - 1) * 100);
+  const p = Math.round((parseFloat(document.getElementById('pitch').value) - 1) * 100);
+  const ssml = '<speak version="1.0" xml:lang="da-DK"><voice name="' + AZSTEM +
+    '"><prosody rate="' + r + '%" pitch="' + p + '%">' + esc(tekst) + '</prosody></voice></speak>';
+  const svar = await fetch('https://' + region + '.tts.speech.microsoft.com/cognitiveservices/v1', {
+    method: 'POST',
+    headers: {
+      'Ocp-Apim-Subscription-Key': key,
+      'Content-Type': 'application/ssml+xml',
+      'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3'
+    },
+    body: ssml
+  });
+  if (!svar.ok) throw new Error('azure ' + svar.status);
+  return await svar.blob();
+}
+
+document.getElementById('azTest').onclick = async () => {
+  statusEl.textContent = 'Prøver stemmen…';
+  try{
+    const b = await azureLyd('Hej skat. Sådan lyder den danske kvindestemme.');
+    new Audio(URL.createObjectURL(b)).play();
+    statusEl.textContent = 'Stemmen virker.';
+  }catch(e){
+    statusEl.textContent = e.message === 'nokey'
+      ? 'Sæt din Azure-nøgle ind først.'
+      : 'Kunne ikke hente lyd. Tjek nøgle og område.';
+  }
 };
 
 async function indlaesPiper(){
@@ -144,9 +197,8 @@ document.getElementById('hentModel').onclick = async () => {
     hentet = true;
     info.textContent = 'Stemmen ligger på telefonen og virker offline.';
     document.getElementById('hentModel').classList.add('skjult');
-    statusEl.textContent = 'Neural stemme klar.';
   }catch(e){
-    info.textContent = 'Kunne ikke hente stemmen. Tjek forbindelsen og prøv igen.';
+    info.textContent = 'Kunne ikke hente stemmen. Tjek forbindelsen.';
   }
 };
 
@@ -271,7 +323,7 @@ function hentStemmer(){
   const da = voices.findIndex(v => v.lang.toLowerCase().startsWith('da'));
   if (da > -1) sel.value = da;
   if (!koer) statusEl.textContent = da > -1
-    ? 'Klar. Dansk stemme valgt.'
+    ? 'Klar.'
     : (voices.length ? 'Ingen dansk stemme fundet – installér en dansk stemme.' : 'Henter stemmer…');
 }
 hentStemmer();
@@ -297,11 +349,10 @@ function slut(){
 function naeste(){
   if (!koer) return;
   if (idx >= dele.length){ slut(); return; }
-  if (motor === 'neural' && hentet){
-    naesteNeural();
-  } else {
-    naesteTelefon();
-  }
+  const m = motorEl.value;
+  if (m === 'azure') naesteAzure();
+  else if (m === 'piper') naestePiper();
+  else naesteTelefon();
 }
 
 function naesteTelefon(){
@@ -317,24 +368,46 @@ function naesteTelefon(){
   synth.speak(u);
 }
 
-async function naesteNeural(){
+async function afspil(blob, brugRate){
+  if (!koer) return;
+  const url = URL.createObjectURL(blob);
+  audioEl = new Audio(url);
+  if (brugRate) audioEl.playbackRate = parseFloat(document.getElementById('rate').value);
+  audioEl.onended = () => {
+    URL.revokeObjectURL(url);
+    setTimeout(naeste, parseInt(document.getElementById('pause').value, 10));
+  };
+  await audioEl.play();
+}
+
+async function naestePiper(){
+  if (!hentet){ statusEl.textContent = 'Hent den danske stemme først.'; return; }
   const tekst = dele[idx];
   idx++;
   statusEl.textContent = 'Laver lyd… ' + idx + ' / ' + dele.length;
   try{
     const wav = await piper.predict({ text: tekst, voiceId: STEM });
-    if (!koer) return;
-    const url = URL.createObjectURL(wav);
-    audioEl = new Audio(url);
-    audioEl.playbackRate = parseFloat(document.getElementById('rate').value);
-    audioEl.onended = () => {
-      URL.revokeObjectURL(url);
-      setTimeout(naeste, parseInt(document.getElementById('pause').value, 10));
-    };
-    await audioEl.play();
     statusEl.textContent = 'Læser… ' + idx + ' / ' + dele.length;
+    await afspil(wav, true);
   }catch(e){
-    statusEl.textContent = 'Fejl i den neurale stemme. Hent stemmen igen.';
+    statusEl.textContent = 'Fejl i Piper.';
+    koer = false;
+    playBtn.disabled = false;
+  }
+}
+
+async function naesteAzure(){
+  const tekst = dele[idx];
+  idx++;
+  statusEl.textContent = 'Laver lyd… ' + idx + ' / ' + dele.length;
+  try{
+    const blob = await azureLyd(tekst);
+    statusEl.textContent = 'Læser… ' + idx + ' / ' + dele.length;
+    await afspil(blob, false);
+  }catch(e){
+    statusEl.textContent = e.message === 'nokey'
+      ? 'Sæt din Azure-nøgle ind først.'
+      : 'Fejl fra Azure. Tjek nøgle og område.';
     koer = false;
     playBtn.disabled = false;
   }
@@ -345,8 +418,8 @@ playBtn.onclick = () => {
   if (audioEl) audioEl.pause();
   dele = del();
   if (!dele.length){ statusEl.textContent = 'Skriv noget tekst først.'; return; }
-  if (motor === 'neural' && !hentet){
-    statusEl.textContent = 'Hent den danske stemme først.';
+  if (motorEl.value === 'azure' && !azKey.value.trim()){
+    statusEl.textContent = 'Sæt din Azure-nøgle ind først.';
     return;
   }
   idx = 0;
