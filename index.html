@@ -91,6 +91,11 @@ self.addEventListener('fetch', e => {
 
 <script>
 const synth = window.speechSynthesis;
+
+ window.addEventListener('error', e => {
+  const s = document.getElementById('status');
+  if (s) s.textContent = 'FEJL linje ' + e.lineno + ': ' + e.message;
+});
 const txt = document.getElementById('txt');
 const sel = document.getElementById('stemme');
 const statusEl = document.getElementById('status');
